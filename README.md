@@ -37,7 +37,11 @@ Preflight validates local setup. Startup checks process liveness. DNS redirectio
 
 ## Output
 
-Each run saves separate tool logs in a private, timestamped directory under `dumps/` by default. When a tool exits, the configured timer expires, or `--stop` is used, `shutdown.log` records the first observed reason with a UTC timestamp. Abrupt termination of the host or tmux can leave no record. Restrict access, redact sensitive data before sharing, and follow the assessment's retention and deletion requirements.
+Each run saves separate tool logs and `run-summary.txt` in a private, timestamped directory under `dumps/` by default. The summary records the UTC start time and the `mitm6` and Impacket package versions visible to the launcher's Python. Versions show as `unknown` when metadata is unavailable. Tools installed in a separate Python environment may have different versions.
+
+`shutdown.log` records the first observed tool exit, timer expiry, or `--stop` with a UTC timestamp. It is absent during a run until one of those events is recorded. It can also be missing after a startup failure, manual tmux closure, early timer loss, host or tmux crash, or a write failure.
+
+Restrict access, redact sensitive data before sharing, and follow the assessment's retention and deletion requirements.
 
 ## Tests
 

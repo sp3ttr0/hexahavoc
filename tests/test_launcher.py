@@ -89,6 +89,12 @@ elif name == 'tmux':
                        MOCK_LOG=str(log), MOCK_FAILURE=failure, MOCK_SYSTEM=system,
                        MOCK_TIMER_MODE=timer_mode, MOCK_LOG_TOOLS='1' if log_tools else '',
                        MOCK_SESSIONS=json.dumps(sessions))
+            package_metadata = root / 'packages'
+            for package, version in (('mitm6', '1.2.3'), ('impacket', '4.5.6')):
+                info = package_metadata / f'{package}-{version}.dist-info'
+                info.mkdir(parents=True)
+                (info / 'METADATA').write_text(f'Name: {package}\nVersion: {version}\n')
+            env['PYTHONPATH'] = str(package_metadata)
             env.pop('TMUX', None)
             command = ['/bin/bash', str(script), *args]
             if interactive:
@@ -129,6 +135,10 @@ elif name == 'tmux':
                               for p in root.rglob('*.log')}
             self.run_modes = {str(p.relative_to(root)): p.stat().st_mode & 0o777
                               for p in root.rglob('*.log')}
+            self.summaries = {
+                str(path.relative_to(root)): (path.read_text(), path.stat().st_mode & 0o777)
+                for path in root.rglob('run-summary.txt')
+            }
             self.console_output = {p.name: p.read_text() for p in root.glob('*_console')}
             return code, errors.decode(), calls
 
@@ -253,6 +263,14 @@ elif name == 'tmux':
         record = records[0]
         self.assertRegex(self.run_files.pop(record), r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z tool_exit mitm6 status=0\n$')
         self.assertEqual(self.run_modes[record], 0o600)
+        summary_path = str(Path(record).with_name('run-summary.txt'))
+        self.assertEqual(set(self.summaries), {summary_path})
+        summary, mode = self.summaries[summary_path]
+        self.assertEqual(mode, 0o600)
+        started_at, mitm6, impacket = summary.splitlines()
+        self.assertRegex(started_at, r'^started_at_utc: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
+        self.assertEqual(mitm6, 'mitm6_version: 1.2.3')
+        self.assertEqual(impacket, 'impacket_version: 4.5.6')
         self.assertEqual(len(self.run_files), 2)
         parents = {str(Path(p).parent) for p in self.run_files}
         self.assertEqual(len(parents), 1)

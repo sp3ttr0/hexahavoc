@@ -248,6 +248,25 @@ loot_dir=$(cd -- "$loot_dir" && pwd -P)
 # Each run gets its own directory, even when two runs start in the same second.
 execution_stamp=$(date '+%Y-%m-%d_%H-%M-%S')
 run_dir=$(mktemp -d "$loot_dir/${execution_stamp}_XXXXXX")
+# Read package metadata without invoking either network tool.
+python3 - > "$run_dir/run-summary.txt" <<'PYSUMMARY'
+from datetime import datetime, timezone
+
+try:
+    from importlib import metadata
+except ImportError:
+    metadata = None
+
+print(f'started_at_utc: {datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}')
+for package in ('mitm6', 'impacket'):
+    installed_version = None
+    if metadata is not None:
+        try:
+            installed_version = metadata.version(package)
+        except (metadata.PackageNotFoundError, OSError):
+            pass
+    print(f'{package}_version: {installed_version or "unknown"}')
+PYSUMMARY
 mitm_log="$run_dir/mitm6.log"
 relay_log="$run_dir/ntlmrelayx.log"
 : > "$mitm_log"
