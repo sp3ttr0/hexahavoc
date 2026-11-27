@@ -43,6 +43,24 @@ Each run saves separate tool logs and `run-summary.txt` in a private, timestampe
 
 Restrict access, redact sensitive data before sharing, and follow the assessment's retention and deletion requirements.
 
+### Sample output
+
+This example shows a run that ended when its timer expired.
+
+`run-summary.txt`
+
+```text
+started_at_utc: 2026-11-27T06:30:00Z
+mitm6_version: 0.3.0
+impacket_version: 0.13.0
+```
+
+`shutdown.log`
+
+```text
+2026-11-27T06:35:00Z timer_expired
+```
+
 ## Tests
 
 ```sh
