@@ -44,6 +44,17 @@ HELP
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 log() { if (( silent == 0 )); then printf '%s\n' "$*"; fi; }
 
+# Keep the first recorded reason when shutdown paths race.
+record_shutdown() (
+  local file=$1 reason=$2 timestamp
+  shift 2
+  umask 077
+  set -o noclobber
+  timestamp=$(date -u '+%Y-%m-%dT%H:%M:%SZ') || return
+  printf '%s %s%s\n' "$timestamp" "$reason" "${1:+ $1}" 2>/dev/null > "$file" ||
+    [[ -f "$file" ]]
+)
+
 cleanup() {
   local status=$?
   trap - EXIT
@@ -140,6 +151,11 @@ if [[ "$mode" == status || "$mode" == attach || "$mode" == stop ]]; then
     fail 'Multiple sessions are running; specify --session <name>.'
   fi
   if [[ "$mode" == stop ]]; then
+    if shutdown_file=$(tmux show-options -qv -t "${session_ids[0]}" @hexahavoc_shutdown_file) &&
+       [[ -n "$shutdown_file" ]]; then
+      record_shutdown "$shutdown_file" operator_stop ||
+        printf 'Warning: could not write the shutdown record.\n' >&2
+    fi
     tmux kill-session -t "${session_ids[0]}"
     log "Stopped ${sessions[0]}. Saved output is retained."
   else
@@ -253,12 +269,16 @@ shell_command() {
 # Capture stdout and stderr from the first byte, while displaying both in tmux.
 # Positional arguments keep paths and tool arguments out of the shell program.
 logged_command() {
-  shell_command /bin/bash -o pipefail -c '
+  shell_command /bin/bash -o pipefail -c "$(declare -f record_shutdown)"'
     umask 077
     export PYTHONUNBUFFERED=1
     log_file=$1
     shift
     "$@" 2>&1 | tee -a -- "$log_file"
+    status=$?
+    record_shutdown "${log_file%/*}/shutdown.log" tool_exit "${1##*/} status=$status" ||
+      printf "Warning: could not write the shutdown record.\n" >&2
+    exit "$status"
   ' hexahavoc-log "$@"
 }
 
@@ -290,6 +310,7 @@ session_info=$(tmux new-session -d -P -F '#{session_id} #{pane_id}' -s "$session
 # Use the immutable session ID so a later same-name session is never targeted.
 IFS=' ' read -r session_target mitm_pane <<< "$session_info"
 created_session=1
+tmux set-option -t "$session_target" @hexahavoc_shutdown_file "$run_dir/shutdown.log"
 tmux set-option -t "$session_target" @hexahavoc_owned 1
 shutdown_command="kill-session -t $session_target"
 if [[ -n "$duration" ]]; then
@@ -298,7 +319,12 @@ if [[ -n "$duration" ]]; then
   tmux set-hook -t "$session_target" window-unlinked "$shutdown_command"
   # A session-owned timer survives client detach and is closed with the session.
   # No login shell or interactive prompt remains after the timer command exits.
-  timer_command=$(shell_command /bin/bash -c 'sleep "$1" && exec tmux kill-session -t "$2"' hexahavoc-timer "$duration" "$session_target")
+  timer_command=$(shell_command /bin/bash -c "$(declare -f record_shutdown)"'
+    sleep "$1" || exit
+    record_shutdown "$3" timer_expired ||
+      printf "Warning: could not write the shutdown record.\n" >&2
+    exec tmux kill-session -t "$2"
+  ' hexahavoc-timer "$duration" "$session_target" "$run_dir/shutdown.log")
   timer_info=$(tmux new-window -d -P -F '#{window_id} #{pane_id}' -t "$session_target" -n duration "$timer_command") || {
     finish_if_expired
     fail 'Could not create the shutdown timer.'

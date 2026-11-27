@@ -85,6 +85,14 @@ class TmuxSmokeTest(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f'Session {target} stayed up')
 
+    def assert_shutdown_record(self, output, reason):
+        run_dir, = output.iterdir()
+        path = run_dir / 'shutdown.log'
+        stamp, recorded_reason = path.read_text().removesuffix('\n').split(' ', 1)
+        time.strptime(stamp, '%Y-%m-%dT%H:%M:%SZ')
+        self.assertEqual(recorded_reason, reason)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_deadline_and_timer_window_loss_stop_only_owned_session(self):
         self.launch('--status')
         unrelated = '=ipv6_dns_takeover_unowned'
@@ -96,8 +104,9 @@ class TmuxSmokeTest(unittest.TestCase):
         for event, duration in (('deadline', '6'), ('window removed', '60'),
                                 ('timer exited', '60'), ('explicit stop', '60')):
             with self.subTest(event=event):
+                output = self.root / f"logs '{event}'"
                 self.launch('-s', '-d', 'example.test', '-t', '192.0.2.1',
-                            '--duration', duration)
+                            '-l', str(output), '--duration', duration)
                 sessions = self.server(
                     'list-sessions', '-F', '#{session_name} #{session_id} #{@hexahavoc_owned}',
                 ).stdout
@@ -116,6 +125,10 @@ class TmuxSmokeTest(unittest.TestCase):
                     self.launch('--stop', '--session', 'ipv6_dns_takeover_example_test')
                 self.wait_for_shutdown(target)
                 self.server('has-session', '-t', unrelated)
+                if event == 'deadline':
+                    self.assert_shutdown_record(output, 'timer_expired')
+                elif event == 'explicit stop':
+                    self.assert_shutdown_record(output, 'operator_stop')
 
     def test_either_tool_crash_stops_untimed_session_and_preserves_logs(self):
         unrelated = 'unrelated'
@@ -136,6 +149,8 @@ class TmuxSmokeTest(unittest.TestCase):
                 finally:
                     trigger.unlink()
                 self.server('has-session', '-t', f'={unrelated}')
+                executable = 'mitm6' if tool == 'mitm6' else 'impacket-ntlmrelayx'
+                self.assert_shutdown_record(output, f'tool_exit {executable} status=1')
                 run_dir, = output.iterdir()
                 for name in ('mitm6', 'ntlmrelayx'):
                     contents = (run_dir / f'{name}.log').read_text()

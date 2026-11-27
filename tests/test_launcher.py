@@ -248,6 +248,11 @@ elif name == 'tmux':
         code, error, _ = self.run_launcher(
             ['-d', 'example.com', '-t', '192.0.2.1', '-l', "logs with ' spaces"], log_tools=True)
         self.assertEqual(code, 0, error)
+        records = [path for path in self.run_files if Path(path).name == 'shutdown.log']
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertRegex(self.run_files.pop(record), r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z tool_exit mitm6 status=0\n$')
+        self.assertEqual(self.run_modes[record], 0o600)
         self.assertEqual(len(self.run_files), 2)
         parents = {str(Path(p).parent) for p in self.run_files}
         self.assertEqual(len(parents), 1)
@@ -272,7 +277,8 @@ elif name == 'tmux':
     def test_logging_preserves_tool_failure(self):
         # Execute the actual logging function with a harmless failing shell tool.
         source = SCRIPT.read_text()
-        functions = source[source.index('shell_command() {'):source.index('log "Creating session')]
+        record_function = source[source.index('record_shutdown() ('):source.index('cleanup() {')]
+        functions = record_function + source[source.index('shell_command() {'):source.index('log "Creating session')]
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / 'failure.log')
             script = functions + '\ncommand=$(logged_command "$1" /bin/bash -c \'echo diagnostic >&2; exit 23\')\nexec /bin/bash -c "$command"'

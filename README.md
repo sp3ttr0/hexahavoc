@@ -11,8 +11,8 @@ HexaHavoc runs `mitm6` and Impacket's `ntlmrelayx` in tmux for authorized IPv6 D
 
 | Flag | Purpose |
 | --- | --- |
-| `-d <domain>` | Domain for a new run. Required. |
-| `-t <IP>` | Target IPv4 or IPv6 address for a new run. Required. |
+| `-d <domain>` | DNS domain filter for a new run. Required. |
+| `-t <IP>` | Relay destination IPv4 or IPv6 address. Required. |
 | `-i <interface>` | Network interface. Defaults to `eth0`. |
 | `-l <directory>` | Parent directory for saved output. Defaults to `dumps/`. |
 | `--duration <seconds>` | Set a shutdown deadline in positive whole seconds. |
@@ -25,13 +25,19 @@ HexaHavoc runs `mitm6` and Impacket's `ntlmrelayx` in tmux for authorized IPv6 D
 | `-s` | Hide launcher status messages. Tool output and errors stay visible. Incompatible with `-v`. |
 | `-h` | Show built-in help with `./hexahavoc.sh -h`. |
 
-Older unmarked sessions must be managed directly in tmux.
+The relay destination does not restrict which clients on the local network can be affected by rogue DHCPv6 responses. Older unmarked sessions must be managed directly in tmux.
 
 Detaching leaves the session running. If either tool exits, the whole session closes and saved logs remain. With `--duration`, the session stops at the deadline or if the timer exits early or a window is removed.
 
+## Assessment scope and results
+
+A live run can change Active Directory, including creating accounts. Verify any directory changes after an authorized assessment and follow the agreed cleanup procedure. Closing tmux stops the local tools and leaves directory changes in place.
+
+Preflight validates local setup. Startup checks process liveness. DNS redirection, relayed authentication, and a confirmed directory change are separate observations. Session status and saved files alone cannot establish those outcomes. For defensive follow-up, see Microsoft's guidance on [LDAP signing](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-signing) and [LDAP channel binding](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/ldap-channel-binding).
+
 ## Output
 
-Each run saves separate tool logs in a private, timestamped directory under `dumps/` by default. Restrict access, redact sensitive data before sharing, and follow the assessment's retention and deletion requirements.
+Each run saves separate tool logs in a private, timestamped directory under `dumps/` by default. When a tool exits, the configured timer expires, or `--stop` is used, `shutdown.log` records the first observed reason with a UTC timestamp. Abrupt termination of the host or tmux can leave no record. Restrict access, redact sensitive data before sharing, and follow the assessment's retention and deletion requirements.
 
 ## Tests
 
